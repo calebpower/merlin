@@ -385,7 +385,7 @@ defmodule Merlin.Effects do
             %{
               value: fact.value,
               observed_ago_ms: max(now - fact.observed_at, 0),
-              changed_ago_ms: max(now - fact.changed_at, 0)
+              changed_ago_ms: Merlin.Fact.changed_ago(fact, now)
             }
           end
 

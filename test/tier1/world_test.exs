@@ -62,6 +62,49 @@ defmodule Merlin.WorldTest do
       assert after_.changed_at == before.changed_at, "changed_at moved on an unchanged write"
     end
 
+    test "age and changed_ago diverge on a re-observed value, and age is the wrong one" do
+      # THE READER-FACING HALF of the test above. That one pins the struct:
+      # `changed_at` does not move on an unchanged write. This one pins the
+      # two ACCESSORS, because a reader does not see the struct -- it sees a
+      # number -- and the failure mode is that the wrong number looks right.
+      #
+      # A door sensor heartbeating `contact: true` every few minutes keeps
+      # `age` near zero for ever while the door has not moved in forty hours.
+      # Asking `age` "when did this last change" therefore returns a small,
+      # plausible, entirely wrong answer, and nothing about it reads as an
+      # error. This cost a real wrong report: a door's last change given as
+      # three hours ago when the sensor log put it at forty.
+      p = path(:contact)
+      World.put(p, true)
+      Process.sleep(5)
+      assert :unchanged = World.put(p, true)
+      {:ok, f} = World.fetch(p)
+
+      now = f.observed_at + 1_000
+      gap = f.observed_at - f.changed_at
+
+      assert gap > 0, "the two writes landed in the same millisecond; nothing to tell apart"
+
+      # Exact algebra, so this cannot flake on timing: the accessors differ by
+      # precisely the interval between the change and the last observation.
+      assert Fact.changed_ago(f, now) - Fact.age(f, now) == gap
+      assert Fact.changed_ago(f, now) > Fact.age(f, now),
+             "changed_ago must be the LARGER of the two for a held value"
+    end
+
+    test "changed_ago is clamped at zero and age is not" do
+      # The payloads publish `changed_ago_ms` and a negative age is not an
+      # honest reading, so the clamp lives in the accessor rather than in each
+      # of its callers. `age/2` is deliberately left unclamped: `stale?/2`
+      # compares it against a threshold and has no use for the floor.
+      p = path(:power)
+      World.put(p, :on)
+      {:ok, f} = World.fetch(p)
+
+      assert Fact.changed_ago(f, f.changed_at - 500) == 0
+      assert Fact.age(f, f.observed_at - 500) == -500
+    end
+
     test "notify: :always forces a notification for an unchanged value" do
       p = path(:power)
       World.put(p, :on)

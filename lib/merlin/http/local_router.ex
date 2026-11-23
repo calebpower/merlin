@@ -32,6 +32,16 @@ defmodule Merlin.HTTP.LocalRouter do
           path: Path.to_string(f.path),
           value: inspect(f.value),
           age_ms: Fact.age(f),
+          # TWO AGES, AND READING THE WRONG ONE IS SILENT. `age_ms` is since
+          # the value was last CONFIRMED; a door sensor heartbeating an
+          # unchanged `contact` resets it every few minutes, so it is always
+          # small and says nothing about when the door last moved.
+          # `changed_ago_ms` is the edge. Both are reported unconditionally
+          # here, including for a stale fact, because this endpoint exists to
+          # say what the daemon believes -- unlike the MQTT payload in
+          # `Merlin.Effects`, which nils them so a reader cannot tell a stale
+          # fact from an unknown one.
+          changed_ago_ms: Fact.changed_ago(f),
           stale: Fact.stale?(f),
           source: inspect(f.source),
           seq: f.seq

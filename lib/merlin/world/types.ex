@@ -59,6 +59,27 @@ defmodule Merlin.Fact do
     now - at
   end
 
+  @doc """
+  Age in milliseconds since this fact last *changed* value.
+
+  # Why this is a separate question from `age/2`
+
+  A sensor that re-reports an unchanged value resets `observed_at` and leaves
+  `changed_at` alone, so `age/2` collapses to near zero while the value is
+  hours old. The two answer different questions and a reader that wants the
+  EDGE -- "when did the door last move", "when did the car last go somewhere
+  else" -- must ask this one. Reading `age/2` for that gives a number that is
+  always small and always wrong, and it is indistinguishable from a correct
+  answer.
+
+  Clamped at zero, matching the published payloads: a fact written in the same
+  millisecond it is read must not report a negative age.
+  """
+  @spec changed_ago(t(), integer()) :: integer()
+  def changed_ago(%__MODULE__{changed_at: at}, now \\ System.monotonic_time(:millisecond)) do
+    max(now - at, 0)
+  end
+
   @doc "Whether the fact has aged past its declared `stale_after`."
   @spec stale?(t(), integer()) :: boolean()
   def stale?(fact, now \\ System.monotonic_time(:millisecond))
