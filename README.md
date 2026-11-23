@@ -378,9 +378,25 @@ runtime out from under the daemon.
 
 ### 1. Build a release
 
-Builds must happen on the same FreeBSD major as the target: the release bundles
-the build host's ERTS, which links that host's `libcrypto`, and `exqlite`
-compiles a SQLite NIF beside it. Neither cross-builds.
+Builds must happen on the same FreeBSD **branch** as the target, not merely the
+same major: the release bundles the build host's ERTS, which links that host's
+`libcrypto` and `libc++`, and `exqlite` compiles a SQLite NIF beside it.
+Neither cross-builds.
+
+"Same major" is what this said until 2026-11-22, and it is not enough. A
+release built on 15.1-STABLE would not start at all on 15.1-RELEASE-p6:
+
+```
+ld-elf.so.1: .../erts-16.4.0.6/bin/beam.smp: Undefined symbol
+"_ZNSt3__113__hash_memoryEPKvm"
+```
+
+Both hosts reported `15.1`, so a major-version check passed and the release was
+still unusable. The symbol is a `libc++` one and the difference is real rather
+than incidental -- `nm --dynamic --defined-only /lib/libc++.so.1` finds it on
+STABLE and does not on RELEASE-p6. Check `freebsd-version -ku` on both ends and
+compare the whole string, RELEASE/STABLE/CURRENT included, or put both hosts on
+the same branch so the question stops arising.
 
 ```sh
 reaper test          # builds, runs the battery, leaves the tarball in out/
