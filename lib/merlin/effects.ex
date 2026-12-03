@@ -292,30 +292,50 @@ defmodule Merlin.Effects do
     end
   end
 
+  # EVERY NOTIFY CLAUSE JOURNALS ITS OWN OUTCOME, including the failures.
+  #
+  # `merlind.log` is rotated daily by newsyslog with one generation kept, so
+  # "did the house alert me eight days ago" had no answer on this box: the
+  # warning a failed Discord send writes was deleted long before anyone
+  # asked. `Merlin.Notify.Journal` keeps the attempt in the state directory,
+  # which nothing prunes. See its moduledoc for what that cost to learn.
+  #
+  # The journal is written AFTER the attempt and never gates it.
   defp do_perform({:notify, :discord, message}, source, _cause) do
-    case Merlin.Notify.Discord.send(message) do
-      :ok ->
-        :performed
+    outcome =
+      case Merlin.Notify.Discord.send(message) do
+        :ok ->
+          :performed
 
-      {:error, reason} ->
-        Logger.warning("#{source_label(source)}: discord notify failed: #{inspect(reason)}")
-        {:failed, reason}
-    end
+        {:error, reason} ->
+          Logger.warning("#{source_label(source)}: discord notify failed: #{inspect(reason)}")
+          {:failed, reason}
+      end
+
+    Merlin.Notify.Journal.record(:discord, message, outcome)
+    outcome
   end
 
   # A channel that resolves to the log is how an alerting rule ships before it
-  # is trusted to wake anyone. Both vehicle rules and the intruder latch use it.
+  # is trusted to wake anyone. Both vehicle rules use it.
   defp do_perform({:notify, :log, message}, source, _cause) do
     Logger.warning("[notify] #{message}#{source_suffix(source)}")
+    Merlin.Notify.Journal.record(:log, message, :performed)
     :performed
   end
 
+  # AN UNKNOWN CHANNEL IS JOURNALLED TOO, and it is the most useful row in the
+  # file: a rule naming a channel this build does not implement produces no
+  # alert at all, and before the journal the only trace was one warning in a
+  # log that lasts a day.
   defp do_perform({:notify, channel, message}, source, _cause) do
     Logger.warning(
       "#{source_label(source)}: unknown notify channel #{inspect(channel)}: #{message}"
     )
 
-    {:failed, {:unknown_channel, channel}}
+    outcome = {:failed, {:unknown_channel, channel}}
+    Merlin.Notify.Journal.record(channel, message, outcome)
+    outcome
   end
 
   defp do_perform({:log, level, message}, source, _cause) do
